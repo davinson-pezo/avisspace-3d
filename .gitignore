@@ -1,0 +1,39 @@
+# Dependencies and build products (HTML may embed private/unverified media)
+node_modules/
+dist/
+/AvisSpace_3D.html
+/frontend/index.html
+/frontend/src/audio/catalogAudio.ts
+/frontend/src/audio/birdImages.ts
+/frontend/local/
+/frontend/public/
+
+# Local recordings, model weights, labels and personal inputs
+/audio/**
+!/audio/README.md
+/models/**
+!/models/README.md
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.onnx
+*.f32
+
+# Environment, credentials, outputs and OS metadata
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+.DS_Store
+._*
+/backups/
+/.backups/
+/outputs/
+/birdnet-evaluation.json

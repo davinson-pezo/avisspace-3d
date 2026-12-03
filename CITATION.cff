@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use AvisSpace 3D, cite the software and report the exact Git commit and analysis settings. Cite BirdNET separately when using identification."
+title: "AvisSpace 3D"
+type: software
+authors:
+  - family-names: "Pezo"
+    given-names: "Davinson"
+    orcid: "https://orcid.org/0000-0001-8978-9498"
+license: MIT
+abstract: "Browser-based exploratory birdsong visualization, local BirdNET identification and deterministic acoustic reporting."
+keywords:
+  - bioacoustics
+  - birdsong
+  - visualization
+  - MFCC
+  - PCA

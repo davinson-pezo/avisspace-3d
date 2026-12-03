@@ -1,0 +1,30 @@
+{
+  "name": "avisspace-3d-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build && node scripts/copy-html.mjs built",
+    "preview": "vite preview",
+    "predev": "node scripts/prepare-local-media.mjs && node scripts/copy-html.mjs source",
+    "prebuild": "node scripts/prepare-local-media.mjs && node scripts/copy-html.mjs source",
+    "prepare:media": "node scripts/prepare-local-media.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^1.16.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.168.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@types/three": "^0.168.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "typescript": "^5.5.3",
+    "vite": "^5.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "license": "MIT"
+}

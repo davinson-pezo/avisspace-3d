@@ -1,0 +1,3 @@
+# BirdNET service. The front-end viewer does not require Python.
+numpy>=2.0,<3
+onnxruntime>=1.20,<2

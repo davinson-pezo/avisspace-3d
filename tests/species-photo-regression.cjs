@@ -1,0 +1,11 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const ts=require('../frontend/node_modules/typescript');
+const code=ts.transpileModule(fs.readFileSync(__dirname+'/../frontend/src/audio/speciesPhoto.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+const scope={exports:{}};vm.runInNewContext(code,scope);
+const select=scope.exports.selectExactPhotoTaxon;
+const exact={name:'Merops apiaster',rank:'species',is_active:true,iconic_taxon_name:'Aves',default_photo:{medium_url:'https://example.org/bird.jpg'}};
+const wrong={...exact,name:'Merops orientalis'};
+assert.equal(select([wrong,exact],' Merops   apiaster '),exact);
+for(const candidate of [wrong,{...exact,name:'Merops apiaster subspecies'},{...exact,rank:'genus'},{...exact,is_active:false},{...exact,iconic_taxon_name:'Plantae'},{...exact,default_photo:null},{...exact,default_photo:{medium_url:'http://example.org/bird.jpg'}}]) assert.equal(select([candidate],'Merops apiaster'),undefined);
+assert.equal(select(null,'Merops apiaster'),undefined);
+console.log('PASS: exact match beyond first result; rejects other species, subspecies, inactive taxa, non-birds and missing/unsafe photos');

@@ -1,0 +1,26 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const ts=require('../frontend/node_modules/typescript');
+const code=ts.transpileModule(fs.readFileSync(__dirname+'/../frontend/src/audio/evidenceReport.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+const scope={exports:{}};vm.runInNewContext(code,scope);
+const {buildEvidenceReport,hasMatchingInference}=scope.exports;
+const input={analysis:{sampleId:'current',points:[],duration:1,sampleRate:48000,channels:1,bandHz:[2000,7000],syllables:[],grammar:{transitionsCount:0,entropyRate:0,stereotypyEstimable:false,sequence:[]}},speciesName:'Catálogo',scientificName:'Catalog species',provenance:{type:'recorded_call',badge:'Real',detail:'Original'},candidates:[{scientificName:'Test species',commonName:'Test',rawScore:90,meanWindowScore:90,activeWindows:1,totalWindows:1,bestWindowSec:[0,1],abstained:true,status:'ambiguous_candidates',statusMessage:'Ambiguo',windowScores:[{start:0,end:1,rawScore:90,padded:true}]}],inference:{sampleId:'stale'}};
+assert.equal(hasMatchingInference(input),false);
+assert.ok(!buildEvidenceReport(input).includes('Test species'));
+input.inference.sampleId='current';
+const report=buildEvidenceReport(input);
+assert.ok(report.includes('Test species'));
+assert.ok(report.includes('Abstention: yes'));
+assert.ok(report.includes('zero-padding'));
+assert.ok(report.includes('2000–7000 Hz'));
+assert.ok(report.includes('These are not validated syllables'));
+assert.equal(report,buildEvidenceReport(input));
+input.candidates=[];assert.equal(hasMatchingInference(input),false);
+console.log('PASS: stale inference excluded, abstention, padding, measured band, deterministic report');
+
+input.candidates=[{scientificName:'Pica pica',commonName:'Magpie',rawScore:100,meanWindowScore:87.1,activeWindows:31,totalWindows:35,bestWindowSec:[45,48],abstained:false,status:'identified',statusMessage:'Candidato principal'}];
+const identified=buildEvidenceReport(input);
+assert.ok(identified.includes('Leading candidate: Magpie (Pica pica)'));
+assert.ok(identified.includes('31/35'));
+assert.ok(identified.includes('Vocalization type: not determined'));
+assert.ok(!identified.includes('Catalogue reference:'));
+console.log('PASS: conclusion, temporal support, vocalization limits, uploaded label');
