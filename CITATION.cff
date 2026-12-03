@@ -7,6 +7,8 @@ authors:
     given-names: "Davinson"
     orcid: "https://orcid.org/0000-0001-8978-9498"
 license: MIT
+repository-code: "https://github.com/davinson-pezo/avisspace-3d"
+url: "https://github.com/davinson-pezo/avisspace-3d"
 abstract: "Browser-based exploratory birdsong visualization, local BirdNET identification and deterministic acoustic reporting."
 keywords:
   - bioacoustics
