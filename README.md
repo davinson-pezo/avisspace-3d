@@ -14,6 +14,18 @@ Explore birdsong through synchronized audio, spectrograms and three-dimensional 
 
 ---
 
+## 📸 Screenshots
+
+**Expanded 3D Acoustic Manifold (40 MFCCs → PCA) with synchronized frame descriptors and mini-spectrogram:**
+
+![AvisSpace 3D expanded 40-MFCC acoustic manifold](docs/assets/screenshot-manifold.png)
+
+**Time–Frequency–Amplitude view with synchronized spectrogram, candidate segments, and deterministic Markdown acoustic report (no LLM):**
+
+![AvisSpace 3D spectrogram and deterministic acoustic report](docs/assets/screenshot-report.png)
+
+---
+
 ## ✨ Features
 
 | Feature | What it does |
