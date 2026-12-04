@@ -25,6 +25,7 @@ import json,urllib.request,sys
 try:
     with urllib.request.urlopen('http://127.0.0.1:8095/api/status',timeout=2) as r:data=json.load(r)
     if data.get('service')!='AvisSpace BirdNET Service':sys.exit(2)
+    if not data.get('birdnet',{}).get('checkpointVersion','').startswith('BirdNET+ V3.0.1'):sys.exit(4)
     if not data.get('birdnet',{}).get('available'):print(data.get('birdnet',{}).get('error'));sys.exit(3)
 except Exception:sys.exit(1)
 PY
@@ -35,8 +36,8 @@ if lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
         exit 1
     fi
 else
-    echo "Starting BirdNET only at 127.0.0.1:$PORT. No LLM is started."
-    nohup "$PYTHON_BIN" -u scripts/avis_ai_service.py >"$LOG_PATH" 2>&1 &
+    echo "Starting BirdNET+ V3.0.1 at 127.0.0.1:$PORT. No LLM is started."
+    AVIS_PORT="$PORT" nohup "$PYTHON_BIN" -u scripts/avis_ai_service.py >"$LOG_PATH" 2>&1 &
     ready=0
     for attempt in {1..20}; do
         if check_status; then ready=1; break; fi

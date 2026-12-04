@@ -95,15 +95,15 @@ export function AcousticReportPanel({speciesName,scientificName,analysis,topCand
  identificationError:string|null;activeProvenance:AudioProvenanceInfo;parentSampleId?:string|null;inferenceMeta:any;
  hasRealBuffer:boolean;onIdentifyCurrentAudio:()=>void;isIdentifying:boolean;onPlayInterval:(start:number,end:number)=>void;
 }) {
- const [status,setStatus]=useState<{online:boolean;available:boolean;classes:number;error:string}>({online:false,available:false,classes:0,error:''});
+ const [status,setStatus]=useState<{online:boolean;available:boolean;classes:number;error:string;model:string}>({online:false,available:false,classes:0,error:'',model:''});
  const [copied,setCopied]=useState(false),[copyError,setCopyError]=useState('');
  useEffect(()=>{
   let alive=true;let controller:AbortController|null=null;
   const check=async()=>{
    controller?.abort();controller=new AbortController();const timeout=setTimeout(()=>controller?.abort(),2500);
    try{const response=await fetch('http://127.0.0.1:8095/api/status',{signal:controller.signal});if(!response.ok)throw Error('Service unavailable');
-    const data=await response.json();if(alive)setStatus({online:true,available:Boolean(data.birdnet?.available),classes:data.birdnet?.totalClasses??0,error:data.birdnet?.error??''});
-   }catch{if(alive)setStatus({online:false,available:false,classes:0,error:''});}finally{clearTimeout(timeout);}
+    const data=await response.json();if(alive)setStatus({online:true,available:Boolean(data.birdnet?.available),classes:data.birdnet?.totalClasses??0,error:data.birdnet?.error??'',model:data.birdnet?.checkpointVersion??'BirdNET'});
+   }catch{if(alive)setStatus({online:false,available:false,classes:0,error:'',model:''});}finally{clearTimeout(timeout);}
   };
   void check();const timer=setInterval(check,8000);return()=>{alive=false;controller?.abort();clearInterval(timer);};
  },[]);
@@ -115,7 +115,7 @@ export function AcousticReportPanel({speciesName,scientificName,analysis,topCand
  const download=()=>{const url=URL.createObjectURL(new Blob([report],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`acoustic-report-${analysis?.sampleId.slice(0,12)}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  return <section className="acoustic-report" aria-label="Acoustic report without an LLM">
   <h3>Acoustic report</h3><p>Reproducible measurements and audio evidence. No LLM, subscription or language-model API.</p>
-  <div className="report-status"><strong>{status.available?`BirdNET available · ${status.classes} classes`:status.online?'BirdNET unavailable':'BirdNET service offline'}</strong>
+  <div className="report-status"><strong>{status.available?`${status.model} · ${status.classes} classes`:status.online?'BirdNET unavailable':'BirdNET service offline'}</strong>
    {!status.available&&<p>{status.error||'Open Start_AvisSpace.command to start BirdNET. Measurement reports also work without the service.'}</p>}
    <button disabled={!hasRealBuffer||!status.available||isIdentifying} onClick={onIdentifyCurrentAudio}>{isIdentifying?'Analyzing audio…':'Analyze audio with BirdNET'}</button>
    {identificationError&&<p role="alert">{identificationError}</p>}

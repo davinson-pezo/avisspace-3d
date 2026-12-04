@@ -3,7 +3,7 @@
 [![CI](https://github.com/davinson-pezo/avisspace-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/davinson-pezo/avisspace-3d/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Frontend](https://img.shields.io/badge/frontend-React%20%2B%20Three.js-61DAFB.svg)](docs/ARCHITECTURE.md)
-[![BirdNET](https://img.shields.io/badge/BirdNET-V2.4%20ONNX%20(6.5k%20classes)-blueviolet.svg)](models/README.md)
+[![BirdNET](https://img.shields.io/badge/BirdNET-V3.0.1%20ONNX%20(11.7k%20classes)-blueviolet.svg)](models/README.md)
 [![Python](https://img.shields.io/badge/python-3.11--3.13-blue.svg)](requirements.txt)
 [![Local First](https://img.shields.io/badge/runtime-local%20%C2%B7%20no%20LLM-brightgreen.svg)](docs/ARCHITECTURE.md)
 
@@ -33,7 +33,7 @@ Explore birdsong through synchronized audio, spectrograms and three-dimensional 
 | 🌌 **3D Acoustic Manifold** | Computes a 40-MFCC (64 triangular Mel filters, orthonormal DCT-II) + deterministic Jacobi PCA projection in the browser, plus alternative acoustic views. |
 | 📊 **Synchronized Spectrogram** | Time–frequency view with non-destructive visual dB floor (`−80` / `−60` / `−45 dB`), optional median background attenuation, playback cursor and segment isolation. |
 | 🔤 **Heuristic Event & Transition Summary** | Energy-hysteresis segmentation, online clustering and first-order empirical transition matrix with conditional entropy and repetition summary. |
-| 🎧 **Local BirdNET V2.4 ONNX** | Optional loopback Python service (`127.0.0.1:8095`) running 6,522 classes on 3-s overlapping windows with temporal support and explicit abstention rules. |
+| 🎧 **Local BirdNET+ V3.0.1 ONNX** | Optional loopback Python service (`127.0.0.1:8095`) running 11,725 classes on 5-s overlapping windows with temporal support and explicit abstention rules. |
 | 📄 **Deterministic Evidence Reports** | Reproducible Markdown reports and JSON/CSV exports bound to the canonical mono WAV **SHA-256** hash — generated with zero LLM calls. |
 | 📦 **Single-File Build** | Compiles via Vite into a standalone `AvisSpace_3D.html` with browser upload and microphone input. |
 
@@ -82,7 +82,7 @@ python scripts/download_model.py
 python scripts/avis_ai_service.py
 ```
 
-The model is approximately 52 MB. Its separate **CC BY-NC-SA 4.0** conditions apply; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Downloads are pinned and verified by SHA-256. FFmpeg is optional for the service's decoder fallback; install it separately if needed. No language model is installed or started.
+The model is approximately 345 MB (329 MiB). Its separate **Apache 2.0** terms and upstream acceptable-use policy apply; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Downloads are pinned and verified by SHA-256. For an existing installation, see the [BirdNET migration notes](docs/BIRDNET_3_MIGRATION.md). FFmpeg is optional for the service's decoder fallback; install it separately if needed. No language model is installed or started.
 
 The service listens on **`127.0.0.1:8095`**. Keep it local; it is not a public API (see [SECURITY.md](SECURITY.md)). Leave that terminal open while using the viewer, and press `Ctrl+C` to stop it. On Windows, use `.venv\Scripts\activate` and run the same Python commands.
 

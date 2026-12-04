@@ -216,10 +216,56 @@ export class BirdAudioEngine {
     return this.ctx;
   }
 
-  public async decodeAudioFile(file: File): Promise<AudioBuffer> {
+  private stripId3v2Header(buffer: ArrayBuffer): ArrayBuffer | null {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 16 || bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) {
+      return null;
+    }
+    const flags = bytes[5];
+    const tagSize =
+      ((bytes[6] & 0x7f) << 21) |
+      ((bytes[7] & 0x7f) << 14) |
+      ((bytes[8] & 0x7f) << 7) |
+      (bytes[9] & 0x7f);
+    const offset = 10 + tagSize + ((flags & 0x10) ? 10 : 0);
+    if (offset >= bytes.length - 4) return null;
+    return buffer.slice(offset);
+  }
+
+  private async decodeAudioArrayBuffer(rawBytes: ArrayBuffer): Promise<AudioBuffer> {
     const ctx = this.getContext();
+    const backup = rawBytes instanceof ArrayBuffer ? rawBytes.slice(0) : null;
+    try {
+      return await ctx.decodeAudioData(rawBytes);
+    } catch (firstError) {
+      if (!backup) throw firstError;
+      const stripped = this.stripId3v2Header(backup);
+      if (stripped) {
+        try {
+          return await ctx.decodeAudioData(stripped.slice(0));
+        } catch (_e) {
+          // Fall through to native-rate context decode
+        }
+      }
+      const AudioCtxClass =
+        typeof window !== 'undefined'
+          ? window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+          : undefined;
+      if (AudioCtxClass) {
+        const nativeCtx = new AudioCtxClass();
+        try {
+          return await nativeCtx.decodeAudioData((stripped ?? backup).slice(0));
+        } finally {
+          void nativeCtx.close?.();
+        }
+      }
+      throw firstError;
+    }
+  }
+
+  public async decodeAudioFile(file: File): Promise<AudioBuffer> {
     const arrayBuffer = await file.arrayBuffer();
-    return await ctx.decodeAudioData(arrayBuffer);
+    return await this.decodeAudioArrayBuffer(arrayBuffer);
   }
 
   /**
@@ -249,7 +295,7 @@ export class BirdAudioEngine {
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const decoded = await this.getContext().decodeAudioData(await response.arrayBuffer());
+      const decoded = await this.decodeAudioArrayBuffer(await response.arrayBuffer());
       this.realAudioCache.set(presetId, decoded);
       this.lastProvenance = {
         type: 'recorded_call', badge: 'Catalogue recording',

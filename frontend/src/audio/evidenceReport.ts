@@ -8,7 +8,7 @@ export interface ReportInput {
   provenance: {type:string;badge:string;detail:string};
   parentSampleId?: string|null;
   candidates: BirdNetCandidate[];
-  inference: {sampleId?:string;model?:string;analyzedRangeSec?:number[];signalQuality?:Record<string,number>;status?:string;statusMessage?:string;windowSizeSec?:number;hopSec?:number}|null;
+  inference: {sampleId?:string;model?:string;sampleRate?:number;analyzedRangeSec?:number[];signalQuality?:Record<string,number>;status?:string;statusMessage?:string;windowSizeSec?:number;hopSec?:number}|null;
 }
 export function hasMatchingInference(input: ReportInput): boolean {
   return input.inference?.sampleId===input.analysis.sampleId && input.candidates.length>0;
@@ -58,14 +58,14 @@ export function buildEvidenceReport(input: ReportInput): string {
   ];
   if(top){
     const range=input.inference?.analyzedRangeSec;
-    lines.push(`Model: ${input.inference?.model||'BirdNET-Analyzer V2.4 ONNX'}. Mono audio resampled to 48,000 Hz.`,
-      `Analyzed interval: ${range?`${value(range[0])}–${value(range[1])} s`:'Not recorded'}. Windows of ${value(input.inference?.windowSizeSec??3,1)} s, hop ${value(input.inference?.hopSec??1.5,1)} s.`,
+    lines.push(`Model: ${input.inference?.model||'Not recorded'}. Model input sample rate: ${input.inference?.sampleRate ? input.inference.sampleRate + ' Hz' : 'Not recorded'}.`,
+      `Analyzed interval: ${range?`${value(range[0])}–${value(range[1])} s`:'Not recorded'}. Window duration: ${input.inference?.windowSizeSec ? value(input.inference.windowSizeSec,1) + ' s' : 'Not recorded'}. Nominal hop: ${input.inference?.hopSec ? value(input.inference.hopSec,1) + ' s' : 'Not recorded'}.`,
       `Status: ${top.status}. ${top.statusMessage}`,`Abstention: ${top.abstained?'yes':'no'}. The leading result is an acoustic candidate, not biological confirmation.`,
       'Scores are out of 100; they are not calibrated probabilities.');
     input.candidates.forEach((c,i)=>lines.push(`${i+1}. ${c.commonName} (${c.scientificName}): maximum ${value(c.rawScore,1)}/100; mean ${value(c.meanWindowScore,1)}/100; ${c.activeWindows}/${c.totalWindows} windows ≥${c.activityThreshold??15}/100; best interval ${value(c.bestWindowSec[0])}–${value(c.bestWindowSec[1])} s.`));
     const q=input.inference?.signalQuality;
-    if(q)lines.push(`Global quality before normalization: RMS ${value(q.rms,5)}, peak ${value(q.peak,5)}, spectral flatness ${value(q.spectralFlatness,4)}, spectral crest ${value(q.spectralCrest,2)}. These are indicators, not an SNR estimate.`);
-    if(top.windowScores?.some(w=>w.padded))lines.push('Audio shorter than 3 s: BirdNET received zero-padding. Playback covers only the actual recording duration.');
+    if(q)lines.push(`Global signal quality: RMS ${value(q.rms,5)}, peak ${value(q.peak,5)}, spectral flatness ${value(q.spectralFlatness,4)}, spectral crest ${value(q.spectralCrest,2)}. These are indicators, not an SNR estimate.`);
+    if(top.windowScores?.some(w=>w.padded))lines.push('BirdNET received zero-padding for a short clip. Playback covers only the actual recording duration.');
   }else lines.push('No BirdNET results are linked to this sample. The report retains local measurements without inventing a species.');
   lines.push('', '## Scope and interpretation',
     'BirdNET processes the audio waveform. This report organizes its results and analyzer measurements; it is neither a listening language model nor a translation of birdsong.',
@@ -77,6 +77,7 @@ export function buildEvidenceReport(input: ReportInput): string {
     top?'Listen to the best window and assess alternative candidates; inspect the spectrogram and record a human annotation.':'Start the BirdNET service and analyze the current sample if identification is required.',
     'Compare predictions with independently annotated recordings before interpreting system performance.',
     '', '## Method references, not validation of this recording',
+    '- BirdNET+ V3.0.1 model release. https://doi.org/10.5281/zenodo.24362980',
     '- Kahl et al. (2021), BirdNET. https://doi.org/10.1016/j.ecoinf.2021.101236',
     '- Guo et al. (2017), On Calibration of Modern Neural Networks. https://proceedings.mlr.press/v70/guo17a.html');
   return lines.join('\n');

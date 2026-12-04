@@ -169,8 +169,8 @@ export const App: React.FC = () => {
       if (data.sampleId !== sampleId || data.payloadHash !== sampleId) {
         throw new Error('The response does not match the submitted audio.');
       }
-      setInferenceMeta({ sampleId, audioHash48k: data.audioHash, analyzedRangeSec: data.analyzedRangeSec,
-        duration: data.duration, signalQuality: data.signalQuality, model: data.model || 'BirdNET V2.4', sampleRate: data.sampleRate, status: data.status, statusMessage: data.statusMessage, windowSizeSec: data.windowSizeSec, hopSec: data.hopSec });
+      setInferenceMeta({ sampleId, audioHash: data.audioHash, analyzedRangeSec: data.analyzedRangeSec,
+        duration: data.duration, signalQuality: data.signalQuality, model: data.model, sampleRate: data.sampleRate, status: data.status, statusMessage: data.statusMessage, windowSizeSec: data.windowSizeSec, hopSec: data.hopSec });
       const preds: BirdNetCandidate[] = Array.isArray(data.predictions) ? data.predictions : [];
       setTopCandidates(preds);
 

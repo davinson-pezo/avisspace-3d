@@ -4,7 +4,7 @@ AvisSpace AI Service (Versión Auditada Científicamente)
 Servicio bioacústico local multihilo para AvisSpace 3D:
 - Decodificación estricta RIFF WAV (PCM 8/16/24/32 bits e IEEE Float 32/64 bits) + FFmpeg fallback
   con remuestreo antialias de banda limitada a 48.000 Hz y mezcla multicanal a mono (H01, H04).
-- Identificación con BirdNET ONNX (6.522 clases, incluyendo detección explícita de clases no aviares,
+- Identificación con BirdNET+ V3.0.1 ONNX (11.725 clases, incluyendo detección explícita de clases no aviares,
   control de silencio y ruido estacionario de banda ancha por planitud espectral de Wiener,
   separación entre score acústico bruto y ajuste regional opcional, soporte temporal por ventana
   y estado explícito de abstención, sin porcentajes ni especies fijas de fallback) (H02, H05, H06).
@@ -28,10 +28,13 @@ import numpy as np
 # Rutas de modelos
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
-BIRDNET_MODEL_PATH = os.path.join(MODELS_DIR, "birdnet_model.onnx")
-LABELS_PATH = os.path.join(MODELS_DIR, "BirdNET_GLOBAL_6K_V2.4_Labels.txt")
+BIRDNET_MODEL_PATH = os.path.join(MODELS_DIR, "birdnet-plus-v3.0.1-fp32-b1.onnx")
+LABELS_PATH = os.path.join(MODELS_DIR, "birdnet-plus-v3.0.1-labels-b1.txt")
 
-PORT = 8095
+PORT = int(os.environ.get("AVIS_PORT", "8095"))
+MODEL_NAME = "BirdNET+ V3.0.1 Global 12K ONNX FP32 b1"
+EXPECTED_CLASSES = 11725
+AVIAN_NAMES = frozenset(open(os.path.join(BASE_DIR, "licenses", "birdnet-3.0.1", "avian_labels.txt"), encoding="utf-8").read().splitlines())
 INFERENCE_LOCK = threading.Lock()
 SPECIES_INFO_CACHE = {}
 
@@ -50,35 +53,30 @@ try:
         ort_session = ort.InferenceSession(BIRDNET_MODEL_PATH, sess_options=session_options, providers=['CPUExecutionProvider'])
         with open(LABELS_PATH, "r", encoding="utf-8") as f:
             labels_list = [l.strip() for l in f if l.strip()]
+        inputs = ort_session.get_inputs()
+        predictions = next((o for o in ort_session.get_outputs() if o.name == "predictions"), None)
+        if (len(labels_list) != EXPECTED_CLASSES or len(inputs) != 1
+                or inputs[0].shape[-1] != 160000 or predictions is None
+                or predictions.shape[-1] != EXPECTED_CLASSES):
+            raise ValueError("Unexpected BirdNET 3.0.1 model or label contract")
+        input_name = inputs[0].name
         print(f"[AvisSpace AI] BirdNET loaded ({len(labels_list)} classes available).")
     else:
         model_load_error = "BirdNET weights or labels are missing from models/"
         print(model_load_error)
 except Exception as e:
+    ort_session = None
+    labels_list = []
     model_load_error = str(e)
     print(f"[AvisSpace BirdNET] Could not initialize BirdNET: {e}")
 
 
-# Clases no aviares incluidas en BirdNET V2.4 (6.522 etiquetas totales)
-NON_AVIAN_PREFIXES = {
-    "Engine", "Human vocal", "Human non-vocal", "Human whistle",
-    "Noise", "Silence", "Dog", "Siren", "Gun", "Fireworks",
-    "Power tools", "Environmental", "Coyote", "Red Fox", "Gray Wolf",
-    "Eastern Gray Squirrel", "Red Squirrel", "American Bullfrog", "Spring Peeper"
-}
-
-
 def is_non_avian_label(raw_label):
-    sci = raw_label.split("_", 1)[0] if "_" in raw_label else raw_label
-    com = raw_label.split("_", 1)[1] if "_" in raw_label else raw_label
-    return sci in NON_AVIAN_PREFIXES or com in NON_AVIAN_PREFIXES
+    scientific = raw_label.split("_", 1)[0]
+    return scientific not in AVIAN_NAMES
 
 
-def sigmoid(x):
-    return 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
-
-
-def resample_to_48k_antialiased(samples, orig_rate):
+def resample_to_32k_antialiased(samples, orig_rate):
     """
     Remuestreo de Fourier con tratamiento exacto del bin de Nyquist no emparejado (idéntico a scipy.signal.resample)
     para evitar errores de escala en frecuencias de Nyquist al convertir a 48.000 Hz (H01, H04, V2-C).
@@ -87,11 +85,11 @@ def resample_to_48k_antialiased(samples, orig_rate):
         return np.array([], dtype=np.float32)
     samples = np.nan_to_num(np.asarray(samples, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
     orig_rate = int(orig_rate)
-    if orig_rate <= 0 or orig_rate == 48000:
+    if orig_rate <= 0 or orig_rate == 32000:
         return samples
 
     n_in = len(samples)
-    target_len = int(round(n_in * 48000.0 / float(orig_rate)))
+    target_len = int(round(n_in * 32000.0 / float(orig_rate)))
     if target_len <= 0:
         return np.array([], dtype=np.float32)
 
@@ -116,7 +114,7 @@ def resample_to_48k_antialiased(samples, orig_rate):
     return np.nan_to_num(resampled, nan=0.0, posinf=1.0, neginf=-1.0).astype(np.float32)
 
 
-def decode_audio_to_48k(data_bytes):
+def decode_audio_to_32k(data_bytes):
     """
     Decodifica datos de audio (WAV RIFF de 8, 16, 24 y 32 bits PCM o 32/64 bits IEEE Float,
     o cualquier contenedor comprimido vía FFmpeg) a 48.000 Hz mono float32 en [-1, 1] (H01).
@@ -130,7 +128,7 @@ def decode_audio_to_48k(data_bytes):
             pos = 12
             fmt_tag = 1
             channels = 1
-            rate = 48000
+            rate = 32000
             bits_per_sample = 16
             pcm_data = None
 
@@ -200,8 +198,8 @@ def decode_audio_to_48k(data_bytes):
                             samples = multi[:, int(np.argmax(ch_rms))]
                         else:
                             samples = mono_mean
-                    if rate != 48000:
-                        samples = resample_to_48k_antialiased(samples, rate)
+                    if rate != 32000:
+                        samples = resample_to_32k_antialiased(samples, rate)
                     return samples.astype(np.float32)
         except Exception as e:
             print(f"[AvisSpace AI] Aviso en parser WAV RIFF, pasando a FFmpeg: {e}")
@@ -209,7 +207,7 @@ def decode_audio_to_48k(data_bytes):
     # 2. Decodificador con FFmpeg (soporta MP3, OGG, FLAC, M4A, WebM, WAV comprimidos)
     try:
         proc = subprocess.run(
-            ["ffmpeg", "-y", "-v", "quiet", "-i", "-", "-ar", "48000", "-ac", "1", "-f", "f32le", "-"],
+            ["ffmpeg", "-y", "-v", "quiet", "-i", "-", "-ar", "32000", "-ac", "1", "-f", "f32le", "-"],
             input=data_bytes,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -235,18 +233,18 @@ EUROPEAN_GENERA = {
 }
 
 # Corpus bibliográfico estructurado con atribución diferenciada, DOI/páginas y recuperación por consulta (H13, V2-E)
-def compute_signal_quality(audio_48k):
+def compute_signal_quality(audio_32k):
     """
     Calcula métricas físicas de la señal antes de normalizar:
     - RMS global y pico máximo
     - Planitud espectral de Wiener promediada (Welch SFM) y factor de cresta espectral (470 Hz - 12 kHz)
       para distinguir vocalizaciones tonales/moduladas de ruido estacionario de banda ancha o silencio (H06).
     """
-    if audio_48k is None or len(audio_48k) == 0:
+    if audio_32k is None or len(audio_32k) == 0:
         return {"rms": 0.0, "peak": 0.0, "spectralFlatness": 1.0, "spectralCrest": 1.0}
 
-    rms = float(np.sqrt(np.mean(audio_48k ** 2)))
-    peak = float(np.max(np.abs(audio_48k)))
+    rms = float(np.sqrt(np.mean(audio_32k ** 2)))
+    peak = float(np.max(np.abs(audio_32k)))
     if peak < 1e-5 or rms < 1e-5:
         return {"rms": rms, "peak": peak, "spectralFlatness": 1.0, "spectralCrest": 1.0}
 
@@ -254,13 +252,13 @@ def compute_signal_quality(audio_48k):
     hop = 1024
     win = np.hanning(n_fft)
     frames = []
-    for s in range(0, max(1, len(audio_48k) - n_fft + 1), hop):
-        seg = audio_48k[s:s + n_fft]
+    for s in range(0, max(1, len(audio_32k) - n_fft + 1), hop):
+        seg = audio_32k[s:s + n_fft]
         if len(seg) < n_fft:
             seg = np.pad(seg, (0, n_fft - len(seg)))
         if np.sqrt(np.mean(seg ** 2)) >= 0.1 * rms:
             spec = np.abs(np.fft.rfft(seg * win)) ** 2
-            frames.append(spec[20:512])  # ~470 Hz a 12.000 Hz
+            frames.append(spec[30:768])  # ~470 Hz a 12.000 Hz
 
     if not frames:
         return {"rms": rms, "peak": peak, "spectralFlatness": 1.0, "spectralCrest": 1.0}
@@ -300,7 +298,7 @@ def select_exact_photo_taxon(results, scientific_name):
 
 def fetch_online_species_info(scientific_name):
     """Resolve images by exact iNaturalist taxon; never trust a search's first hit."""
-    if not scientific_name or scientific_name in NON_AVIAN_PREFIXES:
+    if not scientific_name or scientific_name not in AVIAN_NAMES:
         return {}
     if scientific_name in SPECIES_INFO_CACHE:
         return SPECIES_INFO_CACHE[scientific_name]
@@ -329,9 +327,9 @@ def fetch_online_species_info(scientific_name):
     return info
 
 
-def classify_with_birdnet(audio_48k, species_context=None, filter_region="none", fetch_photos=True):
+def classify_with_birdnet(audio_32k, species_context=None, filter_region="none", fetch_photos=True):
     """
-    Ejecuta inferencia con BirdNET ONNX en ventanas deslizantes de 3 segundos (144.000 muestras a 48 kHz).
+    Ejecuta inferencia con BirdNET ONNX en ventanas deslizantes de 5 segundos (160.000 muestras a 32 kHz).
     Devuelve una lista de los Top-5 candidatos con:
     - rawScore: puntuación acústica directa de BirdNET ONNX sin alterar (0-100)
     - priorAdjustedScore: puntuación tras prior regional opcional (separada de rawScore) (H05)
@@ -340,46 +338,42 @@ def classify_with_birdnet(audio_48k, species_context=None, filter_region="none",
     - abstained, status y statusMessage cuando hay silencio, ruido estacionario de banda ancha,
       evento no aviar o evidencia insuficiente (H06).
     """
-    if ort_session is None or len(labels_list) == 0 or audio_48k is None or len(audio_48k) == 0:
+    if ort_session is None or len(labels_list) == 0 or audio_32k is None or len(audio_32k) == 0:
         return []
 
-    audio_48k = np.nan_to_num(np.asarray(audio_48k, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
-    sig_qual = compute_signal_quality(audio_48k)
+    audio_32k = np.nan_to_num(np.asarray(audio_32k, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
+    sig_qual = compute_signal_quality(audio_32k)
 
-    # Normalizar únicamente si existe energía de señal real y no es silencio puro
-    max_val = float(np.max(np.abs(audio_48k)))
-    if max_val > 0.01:
-        norm_audio = audio_48k / max_val
-    else:
-        norm_audio = audio_48k
-
-    window_size = 144000  # 3.0 s a 48 kHz
-    step = 72000          # 1.5 s paso (50% solapamiento)
+    # Match the evaluated conversion: preserve waveform amplitude.
+    norm_audio = audio_32k
+    window_size = 160000  # 5 s at 32 kHz
+    step = 80000         # 2.5 s nominal hop
 
     total_len = len(norm_audio)
     window_bounds = []
     if total_len < window_size:
         padded = np.pad(norm_audio, (0, window_size - total_len))
         windows = [padded]
-        window_bounds = [(0.0, round(total_len / 48000.0, 2))]
+        window_bounds = [(0.0, round(total_len / 32000.0, 2))]
     else:
         windows = []
         window_bounds = []
         for start in range(0, total_len - window_size + 1, step):
             windows.append(norm_audio[start:start + window_size])
-            window_bounds.append((round(start / 48000.0, 2), round((start + window_size) / 48000.0, 2)))
+            window_bounds.append((round(start / 32000.0, 2), round((start + window_size) / 32000.0, 2)))
         if (total_len - window_size) % step != 0:
             windows.append(norm_audio[-window_size:])
-            window_bounds.append((round((total_len - window_size) / 48000.0, 2), round(total_len / 48000.0, 2)))
+            window_bounds.append((round((total_len - window_size) / 32000.0, 2), round(total_len / 32000.0, 2)))
 
     num_windows = len(windows)
     all_window_probs = np.zeros((num_windows, len(labels_list)), dtype=np.float32)
 
     for w_idx, chunk in enumerate(windows):
         input_data = chunk.reshape(1, window_size).astype(np.float32)
-        outputs = ort_session.run(None, {"INPUT": input_data})[0][0]
-        logits = outputs[:len(labels_list)]
-        all_window_probs[w_idx] = sigmoid(logits)
+        scores = ort_session.run(["predictions"], {input_name: input_data})[0][0]
+        if scores.shape != (len(labels_list),) or not np.isfinite(scores).all() or np.any((scores < 0) | (scores > 1)):
+            raise ValueError("Invalid BirdNET predictions")
+        all_window_probs[w_idx] = scores
 
     raw_max_probs = np.max(all_window_probs, axis=0)
     raw_mean_probs = np.mean(all_window_probs, axis=0)
@@ -415,7 +409,8 @@ def classify_with_birdnet(audio_48k, species_context=None, filter_region="none",
 
     # Compare temporal support, not unrelated maxima alone. Heuristic, not calibration.
     comparable_rivals = [int(i) for i in top_indices[1:]
-        if raw_max_probs[i] >= max(0.25, raw_max_probs[top0_idx] * 0.75)
+        if not is_non_avian_label(labels_list[int(i)])
+        and raw_max_probs[i] >= max(0.25, raw_max_probs[top0_idx] * 0.75)
         and raw_mean_probs[i] >= raw_mean_probs[top0_idx] * 0.75
         and active_win_counts[i] >= active_win_counts[top0_idx] * 0.75]
 
@@ -437,7 +432,7 @@ def classify_with_birdnet(audio_48k, species_context=None, filter_region="none",
     elif top0_non_avian:
         abstained = True
         status = "non_avian"
-        status_message = f"Abstention: non-avian acoustic event detected ({top0_label.split('_')[0]})."
+        status_message = f"Abstention: leading label is outside the verified avian set ({top0_label.split('_')[0]})."
     elif top0_raw < 25.0:
         abstained = True
         status = "low_evidence"
@@ -479,7 +474,7 @@ def classify_with_birdnet(audio_48k, species_context=None, filter_region="none",
             display_name = common
 
         best_w = int(best_win_indices[idx_int])
-        best_interval = list(window_bounds[best_w]) if best_w < len(window_bounds) else [0.0, 3.0]
+        best_interval = list(window_bounds[best_w]) if best_w < len(window_bounds) else [0.0, 5.0]
 
         results.append({
             "index": idx_int,
@@ -534,10 +529,10 @@ class AvisRequestHandler(BaseHTTPRequestHandler):
                 "port": PORT,
                 "birdnet": {
                     "available": ort_session is not None,
-                    "checkpointVersion": "BirdNET-Analyzer V2.4 ONNX",
+                    "checkpointVersion": MODEL_NAME,
                     "totalClasses": len(labels_list),
                     "avianSpeciesCount": len(labels_list) - non_avian_count,
-                    "nonAvianClassesCount": non_avian_count,
+                    "avianIdentificationExcludedCount": non_avian_count,
                     "speciesCount": len(labels_list),
                     "modelPath": BIRDNET_MODEL_PATH,
                     "error": model_load_error,
@@ -627,7 +622,7 @@ class AvisRequestHandler(BaseHTTPRequestHandler):
             if sample_id and sample_id != payload_hash:
                 self.send_error(400, "Sample hash does not match request body")
                 return
-            samples_48k = None
+            samples_32k = None
 
             if "application/json" in content_type:
                 try:
@@ -640,11 +635,11 @@ class AvisRequestHandler(BaseHTTPRequestHandler):
 
                     if "audioBase64" in payload:
                         audio_bytes = base64.b64decode(payload["audioBase64"])
-                        samples_48k = decode_audio_to_48k(audio_bytes)
+                        samples_32k = decode_audio_to_32k(audio_bytes)
                     elif "samples" in payload:
                         raw_samples = np.asarray(payload["samples"], dtype=np.float32)
-                        sample_rate = int(payload.get("sampleRate", 48000))
-                        samples_48k = resample_to_48k_antialiased(raw_samples, sample_rate)
+                        sample_rate = int(payload.get("sampleRate", 32000))
+                        samples_32k = resample_to_32k_antialiased(raw_samples, sample_rate)
                 except Exception as e:
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
@@ -654,24 +649,24 @@ class AvisRequestHandler(BaseHTTPRequestHandler):
                     return
             else:
                 fetch_photos = False
-                samples_48k = decode_audio_to_48k(post_data)
+                samples_32k = decode_audio_to_32k(post_data)
 
-            if samples_48k is None or len(samples_48k) == 0:
+            if samples_32k is None or len(samples_32k) == 0:
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
                 self._send_cors_headers()
                 self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "error": "Could not decode audio at 48 kHz"}).encode("utf-8"))
+                self.wfile.write(json.dumps({"success": False, "error": "Could not decode audio at 32 kHz"}).encode("utf-8"))
                 return
 
-            # Calcular hash SHA-256 del CONTENIDO COMPLETO de la señal a 48 kHz (sin truncar al primer segundo) (V2-A)
-            audio_hash = hashlib.sha256(samples_48k.tobytes()).hexdigest()
-            duration_sec = round(len(samples_48k) / 48000.0, 2)
+            # Calcular hash SHA-256 del CONTENIDO COMPLETO de la señal a 32 kHz (sin truncar al primer segundo) (V2-A)
+            audio_hash = hashlib.sha256(samples_32k.tobytes()).hexdigest()
+            duration_sec = round(len(samples_32k) / 32000.0, 2)
 
             # Inferencia estricta con BirdNET ONNX — SIN sustituir nunca por porcentajes fijos (H02)
             with INFERENCE_LOCK:
                 results = classify_with_birdnet(
-                    samples_48k, filter_region=filter_region, fetch_photos=fetch_photos
+                    samples_32k, filter_region=filter_region, fetch_photos=fetch_photos
                 )
 
             top_status = results[0]["status"] if results else "no_predictions"
@@ -688,10 +683,10 @@ class AvisRequestHandler(BaseHTTPRequestHandler):
                 "catalogPresetId": preset_id,
                 "duration": duration_sec,
                 "analyzedRangeSec": [0.0, duration_sec],
-                "totalSamples48k": int(len(samples_48k)),
-                "sampleRate": 48000,
-                "windowSizeSec": 3.0, "hopSec": 1.5,
-                "model": "BirdNET-Analyzer V2.4 ONNX",
+                "totalSamples": int(len(samples_32k)),
+                "sampleRate": 32000,
+                "windowSizeSec": 5.0, "hopSec": 2.5,
+                "model": MODEL_NAME,
                 "abstained": top_abstained,
                 "status": top_status,
                 "statusMessage": top_msg,
@@ -744,7 +739,7 @@ def run_server():
     httpd = ThreadingHTTPServer(server_address, AvisRequestHandler)
     print("==================================================")
     print(f"  AvisSpace BirdNET Service active at http://127.0.0.1:{PORT}")
-    print(f"  - BirdNET ONNX: {'Active (6522 classes)' if ort_session else 'Inactive'}")
+    print(f"  - BirdNET ONNX: {'Active (11,725 classes)' if ort_session else 'Inactive'}")
     print("  - Deterministic reports in the application; no LLM")
     print("==================================================")
     try:

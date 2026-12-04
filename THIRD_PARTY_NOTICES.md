@@ -9,17 +9,17 @@ BirdNET was developed by Stefan Kahl and collaborators. Cite Kahl et al. (2021),
 *BirdNET: A deep learning solution for avian diversity monitoring*, Ecological
 Informatics 61, 101236. https://doi.org/10.1016/j.ecoinf.2021.101236
 
-The optional ONNX file is the initial FP32 conversion published by **justinchuby**:
-[BirdNET-onnx, pinned revision](https://huggingface.co/justinchuby/BirdNET-onnx/tree/650fcdf750f271205fd12758fcc66953cb223a6f).
-The [model card](https://huggingface.co/justinchuby/BirdNET-onnx/blob/650fcdf750f271205fd12758fcc66953cb223a6f/README.md)
-declares **CC BY-NC-SA 4.0 for the model**, including a noncommercial restriction.
-The converter repository's MIT code license does not override the model license.
-Upstream project: https://github.com/birdnet-team/BirdNET-Analyzer
-License terms: https://creativecommons.org/licenses/by-nc-sa/4.0/
+The active model is **BirdNET+ V3.0.1 Global 12K**, in the FP32 b1 ONNX conversion by tphakala.
+The [upstream release](https://doi.org/10.5281/zenodo.24362980) and
+[pinned conversion](https://huggingface.co/tphakala/BirdNET-Plus-V3.0/tree/070e7e11f47cd8cf1ac57945ddb0665289a7a3e3/full) provide the weights under **Apache 2.0**.
+The upstream acceptable-use policy and license are reproduced in
+`licenses/birdnet-3.0.1/`. The original AvisSpace code remains MIT.
 
-Weights are not included in Git. `scripts/download_model.py` downloads the pinned
-files and checks their SHA-256 hashes. The local filename is changed; the weights
-are not modified. Saved source evidence is in `licenses/birdnet/`.
+The output labels and weights are verified by SHA-256. The avian allowlist contains
+the 9,788 Aves labels from the official V3.0.1 release table. All model labels were
+checked against that table in output order. See [model setup](models/README.md).
+
+The old 2.4 checkpoint remains a historical research artifact under its original terms.
 
 ## Recordings and photographs
 

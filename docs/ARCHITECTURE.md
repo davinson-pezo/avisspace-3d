@@ -11,8 +11,9 @@ cluster sequence and is not a measure of language meaning. Spectrogram backgroun
 attenuation is a display operation; it does not denoise the BirdNET input waveform.
 
 The client encodes canonical mono WAV and associates measurements/inference with a
-SHA-256 sample identifier. The Python service resamples for BirdNET at 48 kHz and
-processes 3-second windows. Candidate window support and abstention are exposed in
+SHA-256 sample identifier. The Python service resamples for BirdNET at 32 kHz and processes 5-second windows with a nominal 2.5-second hop.
+The selected V3.0.1 ONNX graph applies sigmoid internally. The wrapper preserves
+input amplitude and uses a versioned avian taxonomy list. Candidate window support and abstention are exposed in
 the report. Scores are not calibrated probabilities, and thresholds are not an
 independent estimate of classification accuracy.
 

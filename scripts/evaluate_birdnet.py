@@ -42,7 +42,7 @@ def main():
     results=[]
     for row in rows:
         if row['split']!='test':continue
-        samples=avis.decode_audio_to_48k(Path(row['_path']).read_bytes())
+        samples=avis.decode_audio_to_32k(Path(row['_path']).read_bytes())
         if samples is None or len(samples)==0:raise ValueError(f'Audio no decodificable: {row["file"]}')
         predictions=avis.classify_with_birdnet(samples,filter_region='none',fetch_photos=False)
         top=predictions[0] if predictions else None

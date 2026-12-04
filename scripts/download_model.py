@@ -6,12 +6,9 @@ import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = '650fcdf750f271205fd12758fcc66953cb223a6f'
-BASE = f'https://huggingface.co/justinchuby/BirdNET-onnx/resolve/{REVISION}/'
-FILES = [
-    ('model.onnx', 'birdnet_model.onnx', '03f58f51eec117866e4896ceb90dda4723d3d3d9eb9a3be0e82a6e626274ce40'),
-    ('BirdNET_GLOBAL_6K_V2.4_Labels.txt', 'BirdNET_GLOBAL_6K_V2.4_Labels.txt', 'b50b77b7c3dfe40cd637e8cccdca0173a0a4ddee8867b830ff3c1a566f477f16'),
-]
+REVISION = '070e7e11f47cd8cf1ac57945ddb0665289a7a3e3'
+BASE = f'https://huggingface.co/tphakala/BirdNET-Plus-V3.0/resolve/{REVISION}/full/'
+FILES = [('birdnet-plus-v3.0.1-fp32-b1.onnx', 'birdnet-plus-v3.0.1-fp32-b1.onnx', '835efeb33c84c5ac8c1591d33dd99c61cdb306d5bc273e811290de625a19b88e'), ('birdnet-plus-v3.0.1-labels-b1.txt', 'birdnet-plus-v3.0.1-labels-b1.txt', 'ab212fdd39cc0f8be920308fbe7e793abad17d3dca07310b1590d032c36e4dc3')]
 
 def sha256(path):
     h = hashlib.sha256()
@@ -21,7 +18,7 @@ def sha256(path):
     return h.hexdigest()
 
 def main():
-    print('BirdNET model: CC BY-NC-SA 4.0, separate from the AvisSpace MIT license.')
+    print('BirdNET model: Apache 2.0 with the upstream acceptable-use policy, separate from the AvisSpace MIT license.')
     print('See THIRD_PARTY_NOTICES.md for attribution and source conditions.')
     target = ROOT / 'models'
     target.mkdir(exist_ok=True)
