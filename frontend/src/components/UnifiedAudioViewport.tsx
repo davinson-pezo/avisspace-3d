@@ -3,19 +3,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { AnalysisResult, frequencyColorRgb, frequencyColorGradient, FREQUENCY_COLOR_TICKS } from '../audio/analyzer';
 import { renderSpectrogramToCanvas, SpectrogramFloorDb } from '../audio/spectrogramRender';
+import { pointContrast } from '../audio/pointContrast';
 import './UnifiedAudioViewport.css';
 import { ViewMode } from '../types';
 import { VIEW_MODES } from './viewModes';
 
 const vertexShader = `
-attribute vec3 tint; attribute float born; attribute float earliest; attribute float strength;
+attribute vec3 tint; attribute float born; attribute float earliest; attribute float strength; attribute float contrast;
 varying vec3 vTint; varying float vAlpha;
-uniform float clockTime; uniform float trail; uniform float progressive; uniform float pixelRatio; uniform float pointSize;
+uniform float clockTime; uniform float trail; uniform float progressive; uniform float pixelRatio; uniform float pointSize; uniform float backgroundDimming;
 void main(){
  float age=clockTime-born;
  float visible=progressive<0.5?1.0:step(born,clockTime)*step(clockTime-trail,earliest);
  float fade=progressive<0.5?1.0:0.10+0.90*clamp(1.0-age/max(trail,0.001),0.0,1.0);
- vTint=tint;vAlpha=visible*fade;
+ vTint=tint;vAlpha=visible*fade*(1.0-backgroundDimming*(1.0-contrast));
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
  gl_PointSize=(pointSize+strength*3.0)*pixelRatio;
 }`;
@@ -38,13 +39,14 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
   const host=useRef<HTMLDivElement>(null),overlay=useRef<HTMLCanvasElement>(null);
   const [rotate,setRotate]=useState(true),[trajectory,setTrajectory]=useState(true),[neighbors,setNeighbors]=useState(false);
   const [trail,setTrail]=useState(6),[density,setDensity]=useState(2),[labels,setLabels]=useState(true),[isolate,setIsolate]=useState(false);
+  const [backgroundDimming,setBackgroundDimming]=useState(0);
   const [expanded,setExpanded]=useState(true);
   const spectrum=useRef<HTMLCanvasElement>(null);
   const [error,setError]=useState('');
   const [failedPhoto,setFailedPhoto]=useState<string|null>(null);
   const reset=useRef<()=>void>(()=>{});
-  const state=useRef({currentTime,isPlaying,liveBuild,rotate,trajectory,neighbors,trail,labels,onSeek});
-  state.current={currentTime,isPlaying,liveBuild,rotate,trajectory,neighbors,trail,labels,onSeek};
+  const state=useRef({currentTime,isPlaying,liveBuild,rotate,trajectory,neighbors,trail,labels,backgroundDimming,onSeek});
+  state.current={currentTime,isPlaying,liveBuild,rotate,trajectory,neighbors,trail,labels,backgroundDimming,onSeek};
   const model=analysis.manifold;
   const descriptors=analysis.mfcc;
   const coefficientCount=descriptors[0]?.length??0;
@@ -58,6 +60,7 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
     const stride=Math.max(density,Math.ceil(eligible.length/1800));
     return eligible.filter((_,i)=>i%stride===0);
   },[analysis,density,isolatedId]);
+  const contrast=useMemo(()=>pointContrast(analysis),[analysis]);
   const graph=useMemo(()=>{
     // Bounded exact search in descriptor space among at most 600 uniformly sampled visible frames.
     const candidates=subset.filter((_,i)=>i%Math.max(1,Math.ceil(subset.length/600))===0);
@@ -118,17 +121,18 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
       controls.maxDistance=Math.max(200,distance*4);
       controls.target.copy(center);controls.update();
     };reset.current=fit;
-    const uniforms={clockTime:{value:0},trail:{value:6},progressive:{value:1},pixelRatio:{value:renderer.getPixelRatio()},pointSize:{value:5}};
+    const uniforms={clockTime:{value:0},trail:{value:6},progressive:{value:1},pixelRatio:{value:renderer.getPixelRatio()},pointSize:{value:5},backgroundDimming:{value:0}};
     const materials:THREE.ShaderMaterial[]=[];
     const build=(pairs:Array<[number,number]>|null,color?:THREE.Color)=>{
-      const positions:number[]=[],tints:number[]=[],born:number[]=[],earliest:number[]=[],strength:number[]=[];
-      const push=(idx:number,last:number,first:number)=>{
+      const positions:number[]=[],tints:number[]=[],born:number[]=[],earliest:number[]=[],strength:number[]=[],prominence:number[]=[];
+      const push=(idx:number,last:number,first:number,weight:number)=>{
         const p=analysis.points[idx],c=color||new THREE.Color(...frequencyColorRgb(p.frequency,p.loudness));
-        positions.push(p.x,p.y,p.z);tints.push(c.r,c.g,c.b);born.push(last);earliest.push(first);strength.push(p.loudness);
+        positions.push(p.x,p.y,p.z);tints.push(c.r,c.g,c.b);born.push(last);earliest.push(first);strength.push(p.loudness);prominence.push(weight);
       };
-      if(pairs) pairs.forEach(([a,b])=>{const end=Math.max(analysis.points[a].time,analysis.points[b].time),start=Math.min(analysis.points[a].time,analysis.points[b].time);push(a,end,start);push(b,end,start);});
-      else subset.forEach(p=>push(p.index,p.time,p.time));
+      if(pairs) pairs.forEach(([a,b])=>{const end=Math.max(analysis.points[a].time,analysis.points[b].time),start=Math.min(analysis.points[a].time,analysis.points[b].time);const weight=Math.min(contrast[a],contrast[b]);push(a,end,start,weight);push(b,end,start,weight);});
+      else subset.forEach(p=>push(p.index,p.time,p.time,contrast[p.index]));
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+      g.setAttribute('contrast',new THREE.Float32BufferAttribute(prominence,1));
       g.setAttribute('tint',new THREE.Float32BufferAttribute(tints,3));g.setAttribute('born',new THREE.Float32BufferAttribute(born,1));
       g.setAttribute('earliest',new THREE.Float32BufferAttribute(earliest,1));g.setAttribute('strength',new THREE.Float32BufferAttribute(strength,1));
       const m=new THREE.ShaderMaterial({uniforms:{...uniforms,opacity:{value:color?0.15:0.65}},vertexShader,fragmentShader:pairs?lineFragment:pointFragment,transparent:true,depthWrite:false});
@@ -164,7 +168,7 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
     let request=0,last=performance.now();
     const animate=(now:number)=>{
       const dt=Math.min(.1,(now-last)/1000);last=now;
-      const s=state.current;uniforms.clockTime.value=s.currentTime;uniforms.trail.value=s.trail;uniforms.progressive.value=Number(s.liveBuild);
+      const s=state.current;uniforms.clockTime.value=s.currentTime;uniforms.trail.value=s.trail;uniforms.progressive.value=Number(s.liveBuild);uniforms.backgroundDimming.value=s.backgroundDimming;
       path.visible=s.trajectory;network.visible=s.neighbors;controls.autoRotate=s.rotate;controls.update(dt);renderer.render(scene,camera);
       const ctx=canvas.getContext('2d');
       if(ctx){const dpr=renderer.getPixelRatio(),w=container.clientWidth,h=container.clientHeight;
@@ -174,7 +178,8 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
           const nearest=candidates.reduce<typeof frame|undefined>((best,p)=>Math.abs(p.time-s.currentTime)<Math.abs((best?.time??Infinity)-s.currentTime)?p:best,undefined);
           const current=nearest&&Math.abs(nearest.time-s.currentTime)<0.05?nearest:undefined;
           const step=Math.max(1,Math.ceil(candidates.length/24));
-          const selected=[...(current?[current]:[]),...candidates.filter((_,i)=>i%step===0)];
+          const labelCandidates=s.backgroundDimming===0?candidates:candidates.filter(p=>1-s.backgroundDimming*(1-contrast[p.index])>=0.35);
+          const selected=[...(current?[current]:[]),...labelCandidates.filter((_,i)=>i%step===0)];
           const boxes:Array<[number,number]>=[];
           selected.forEach(p=>{
             projected.set(p.x,p.y,p.z).project(camera);if(Math.abs(projected.z)>1)return;
@@ -192,7 +197,7 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
     };request=requestAnimationFrame(animate);
     return()=>{cancelAnimationFrame(request);observer.disconnect();controls.dispose();renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('pointerup',pick);
       [cloud,path,network].forEach(o=>o.geometry.dispose());materials.forEach(m=>m.dispose());renderer.dispose();renderer.domElement.remove();};
-  },[analysis,subset,graph]);
+  },[analysis,subset,graph,contrast]);
 
   return <section className={`acoustic-manifold ${expanded?'manifold-expanded':''}`} aria-label="3D acoustic viewer">
     <div className="manifold-heading">
@@ -206,6 +211,7 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
       <label><input type="checkbox" checked={labels} onChange={e=>setLabels(e.target.checked)}/> Values</label>
       <label>Trail <select aria-label="Trail duration" value={trail} onChange={e=>setTrail(Number(e.target.value))}><option value={2}>2 s</option><option value={6}>6 s</option><option value={15}>15 s</option><option value={Math.max(analysis.duration,60)}>All</option></select></label>
       <label>Density <select aria-label="Viewer density" value={density} onChange={e=>setDensity(Number(e.target.value))}><option value={1}>High</option><option value={2}>Medium</option><option value={5}>Low</option></select></label>
+      <label title="Dims points and links near the typical level of their frequency band. Display only.">3D background <select aria-label="3D background attenuation" value={backgroundDimming} onChange={e=>setBackgroundDimming(Number(e.target.value))}><option value={0}>Original</option><option value={0.65}>Soft</option><option value={0.94}>Strong</option></select></label>
       <label><input type="checkbox" checked={isolate} disabled={selectedSyllableId==null} onChange={e=>setIsolate(e.target.checked)}/> Isolate selection</label>
       <button onClick={()=>reset.current()}>Fit view</button>
       <button onClick={()=>{setExpanded(false);onOpenReport();}}>Acoustic report</button>
@@ -243,6 +249,7 @@ export function UnifiedAudioViewport({analysis,currentTime,isPlaying,liveBuild,o
       <span>{currentTime.toFixed(2)} / {analysis.duration.toFixed(2)} s</span></div>
     </div>}
     <div className="manifold-method">{subset.length} visible points · {model?`${model.fitFrames} PCA fitting windows · `:''}{variance?'Uniform spatial scale · distances relative to this clip.':mode.metric?'Axes have different units; 3D distance is not a similarity metric.':'Distances in this expressive geometry do not measure acoustic similarity.'}
+      {backgroundDimming>0&&<span> Point opacity shows contrast against the frequency-band background.</span>}
       {neighbors&&<span> Faint network: 2 neighbors in {coefficientCount} MFCCs among ≤600 visible points; does not represent relatedness or identity.</span>}
       {model && model.parameters.emptyFilters>0&&<span role="alert"> Warning: {model.parameters.emptyFilters} Mel filters without spectral resolution.</span>}
       {model && !model.converged&&<span role="alert"> PCA did not reach the numerical tolerance.</span>}

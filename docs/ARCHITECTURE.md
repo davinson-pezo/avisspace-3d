@@ -30,3 +30,10 @@ There is no LLM, cloud inference subscription or claim to translate vocal behavi
 
 The generated single HTML embeds installed local catalogue assets. Never assume a
 build artifact is safe to redistribute simply because the source code is MIT.
+
+The viewer's `3D background` control changes point and link opacity using the
+difference between a peak's display level and the temporal median in its
+spectrogram row. It uses the existing pooled spectrogram and retains faint
+background points. Original is the default. Continuous vocalizations and
+overlapping sources can share the estimated background, so compare with
+Original when interpreting the visualization.
